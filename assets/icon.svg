@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A sheep and its exact copy. The PNG and ICO are made from this file. -->
+  <defs><linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7f5fc0"/><stop offset="1" stop-color="#55398c"/></linearGradient></defs>
+  <rect width="512" height="512" rx="112" fill="url(#tile)"/>
+  <g transform="translate(112 6) scale(.8)">
+      <g fill="none" stroke="#4a2f80" stroke-width="30" stroke-linecap="round"><path d="M188 350V412M288 350V412"/></g>
+      <g fill="#b9a2e6"><circle cx="150" cy="250" r="54"/><circle cx="196" cy="206" r="58"/><circle cx="262" cy="196" r="60"/><circle cx="318" cy="232" r="58"/><circle cx="322" cy="292" r="54"/><circle cx="262" cy="318" r="60"/><circle cx="190" cy="316" r="58"/><circle cx="146" cy="296" r="46"/><ellipse cx="236" cy="262" rx="100" ry="80"/></g>
+      <path d="M170 344A92 60 0 0 0 330 326" fill="none" stroke="#9c82d2" stroke-width="16" stroke-linecap="round"/>
+      <g fill="#4a2f80"><ellipse cx="292" cy="222" rx="30" ry="15" transform="rotate(24 292 222)"/><ellipse cx="404" cy="222" rx="30" ry="15" transform="rotate(-24 404 222)"/><path d="M302 220C302 186 394 186 394 220C394 270 380 318 348 318C316 318 302 270 302 220Z"/></g>
+      <g fill="#b9a2e6"><circle cx="318" cy="190" r="22"/><circle cx="348" cy="180" r="26"/><circle cx="378" cy="190" r="22"/></g>
+      <g fill="#b9a2e6"><circle cx="331" cy="246" r="9"/><circle cx="365" cy="246" r="9"/></g>
+  </g>
+  <g transform="translate(-28 78) scale(.88)">
+      <g fill="none" stroke="#2b1b4d" stroke-width="30" stroke-linecap="round"><path d="M188 350V412M288 350V412"/></g>
+      <g fill="#fffaf0"><circle cx="150" cy="250" r="54"/><circle cx="196" cy="206" r="58"/><circle cx="262" cy="196" r="60"/><circle cx="318" cy="232" r="58"/><circle cx="322" cy="292" r="54"/><circle cx="262" cy="318" r="60"/><circle cx="190" cy="316" r="58"/><circle cx="146" cy="296" r="46"/><ellipse cx="236" cy="262" rx="100" ry="80"/></g>
+      <path d="M170 344A92 60 0 0 0 330 326" fill="none" stroke="#dcd0ee" stroke-width="16" stroke-linecap="round"/>
+      <g fill="#2b1b4d"><ellipse cx="292" cy="222" rx="30" ry="15" transform="rotate(24 292 222)"/><ellipse cx="404" cy="222" rx="30" ry="15" transform="rotate(-24 404 222)"/><path d="M302 220C302 186 394 186 394 220C394 270 380 318 348 318C316 318 302 270 302 220Z"/></g>
+      <g fill="#fffaf0"><circle cx="318" cy="190" r="22"/><circle cx="348" cy="180" r="26"/><circle cx="378" cy="190" r="22"/></g>
+      <g fill="#fffaf0"><circle cx="331" cy="246" r="9"/><circle cx="365" cy="246" r="9"/></g>
+  </g>
+</svg>

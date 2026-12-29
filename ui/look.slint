@@ -1,0 +1,319 @@
+// Colours and small controls. The ready-made ones are blue, so copyof brings its own few.
+import { Palette } from "std-widgets.slint";
+
+export global Look {
+    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    // Every pair of text and ground has a contrast of at least 4.5, and every outline of a control at least 3.
+    out property <color> ground: dark ? #17171C : #F6F6F9;
+    out property <color> sheet: dark ? #1F1F26 : #FFFFFF;
+    out property <color> ink: dark ? #ECEBF1 : #1E1C24;
+    out property <color> quiet: dark ? #A5A3B1 : #5F5C6B;
+    out property <color> line: dark ? #33323D : #DEDDE6;
+    out property <color> outline: dark ? #747181 : #838091;
+    out property <color> accent: dark ? #B39DDB : #6B4FA0;
+    out property <color> on-accent: dark ? #1B1526 : #FFFFFF;
+    out property <color> soft: accent.with-alpha(dark ? 0.18 : 0.10);
+    out property <color> hover: ink.with-alpha(0.05);
+    out property <color> trouble: dark ? #F08CA0 : #A3324A;
+    out property <length> round: 4px;
+}
+
+export component Words inherits Text {
+    color: Look.ink;
+    vertical-alignment: center;
+}
+export component Quiet inherits Text {
+    color: Look.quiet;
+    wrap: word-wrap;
+}
+
+/// Around what the keyboard is on.
+component Ring {
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: root.width + 6px;
+        height: root.height + 6px;
+        border-radius: Look.round + 3px;
+        border-width: 2px;
+        border-color: Look.ink;
+    }
+}
+
+export enum Weight { main, normal, light }
+export component Push {
+    in property <string> text;
+    in property <image> icon;
+    in property <Weight> weight: Weight.normal;
+    in property <bool> enabled: true;
+    // Buttons on the rows of a list are left out. There the row has the focus, and keys do the same.
+    in property <bool> with-tab: true;
+    callback clicked;
+    min-width: layout.min-width;
+    min-height: root.weight == Weight.light ? 28px : 34px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: keys;
+
+    Rectangle {
+        border-radius: Look.round;
+        background: root.weight == Weight.main ? Look.accent : root.weight == Weight.normal ? Look.sheet : transparent;
+        border-width: root.weight == Weight.normal ? 1px : 0px;
+        border-color: Look.outline;
+        Rectangle {
+            border-radius: Look.round;
+            background: root.weight == Weight.main ? Look.on-accent.with-alpha(0.14) : root.weight == Weight.light ? Look.soft : Look.hover;
+            visible: touch.has-hover && root.enabled;
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-tab-navigation: root.with-tab;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    layout := HorizontalLayout {
+        padding-left: root.weight == Weight.light ? 8px : 14px;
+        padding-right: self.padding-left;
+        alignment: center;
+        if root.icon.width == 0: Text {
+            text: root.text;
+            color: root.weight == Weight.main ? Look.on-accent : root.weight == Weight.light ? Look.accent : Look.ink;
+            font-weight: root.weight == Weight.main ? 600 : 400;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: 14px;
+            colorize: Look.quiet;
+            accessible-role: none;
+        }
+    }
+    if keys.has-focus: Ring { width: root.width; height: root.height; }
+}
+
+/// One of the two large choices on the start screen.
+export component Card {
+    in property <string> title;
+    in property <string> text;
+    in property <bool> chosen;
+    callback clicked;
+    min-height: 104px;
+    accessible-role: radio-button;
+    accessible-label: root.title + ". " + root.text;
+    accessible-checkable: true;
+    accessible-checked: root.chosen;
+    accessible-action-default => { root.clicked(); }
+
+    Rectangle {
+        border-radius: Look.round;
+        background: root.chosen ? Look.soft : touch.has-hover ? Look.hover : Look.sheet;
+        border-width: root.chosen ? 2px : 1px;
+        border-color: root.chosen ? Look.accent : Look.outline;
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    VerticalLayout {
+        alignment: start;
+        padding: 18px;
+        spacing: 4px;
+        Text {
+            text: root.title;
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: root.chosen ? Look.accent : Look.ink;
+        }
+        Quiet { text: root.text; }
+    }
+    if keys.has-focus: Ring { width: root.width; height: root.height; }
+}
+
+export component Tick {
+    in property <string> text;
+    in-out property <bool> checked;
+    min-height: 28px;
+    min-width: layout.min-width;
+    horizontal-stretch: 0;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.checked = !root.checked; }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space { root.checked = !root.checked; return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.checked = !root.checked; } }
+    layout := HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 3px;
+                border-width: root.checked ? 0px : 1px;
+                border-color: Look.outline;
+                background: root.checked ? Look.accent : Look.sheet;
+                if root.checked: Image {
+                    width: 12px;
+                    source: @image-url("tick.svg");
+                    colorize: Look.on-accent;
+                }
+            }
+        }
+        Words { text: root.text; accessible-role: none; }
+    }
+    if keys.has-focus: Ring { width: root.width; height: root.height; }
+}
+
+/// A choice from a short list. The arrow keys change it without opening it.
+export component Pick {
+    in property <[string]> choices;
+    in-out property <int> current;
+    in property <string> label;
+    min-height: 28px;
+    min-width: 96px;
+    horizontal-stretch: 0;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.choices[root.current];
+    accessible-action-default => { menu.show(); }
+    Rectangle {
+        border-radius: Look.round;
+        border-width: 1px;
+        border-color: Look.outline;
+        background: touch.has-hover ? Look.hover : Look.sheet;
+    }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.DownArrow { root.current = min(root.current + 1, root.choices.length - 1); return accept; }
+            if event.text == Key.UpArrow { root.current = max(root.current - 1, 0); return accept; }
+            if event.text == Key.Return || event.text == Key.Space { menu.show(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { menu.show(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        Words { text: root.choices[root.current]; horizontal-stretch: 1; accessible-role: none; }
+        Image { width: 14px; source: @image-url("open.svg"); colorize: Look.quiet; }
+    }
+    if keys.has-focus: Ring { width: root.width; height: root.height; }
+    menu := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        Rectangle {
+            background: Look.sheet;
+            border-radius: Look.round;
+            border-width: 1px;
+            border-color: Look.outline;
+            VerticalLayout {
+                padding: 4px;
+                for choice[i] in root.choices: Rectangle {
+                    height: 28px;
+                    border-radius: 3px;
+                    background: i == root.current ? Look.soft : over.has-hover ? Look.hover : transparent;
+                    over := TouchArea { clicked => { root.current = i; menu.close(); } }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        Words { text: choice; color: i == root.current ? Look.accent : Look.ink; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Field {
+    in property <string> hint;
+    in-out property <string> text <=> input.text;
+    callback edited(string);
+    min-height: 34px;
+    min-width: 120px;
+    horizontal-stretch: 1;
+    accessible-role: text-input;
+    accessible-label: root.hint;
+    accessible-value: root.text;
+    accessible-action-set-value(v) => { root.text = v; root.edited(v); }
+    forward-focus: input;
+    Rectangle {
+        border-radius: Look.round;
+        border-width: input.has-focus ? 2px : 1px;
+        border-color: input.has-focus ? Look.accent : Look.outline;
+        background: Look.sheet;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        Rectangle {
+            clip: true;
+            if root.text == "": Quiet {
+                x: 0;
+                text: root.hint;
+                wrap: no-wrap;
+                overflow: elide;
+                width: parent.width;
+                height: parent.height;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+            input := TextInput {
+                accessible-role: none;
+                vertical-alignment: center;
+                single-line: true;
+                color: Look.ink;
+                selection-background-color: Look.accent;
+                selection-foreground-color: Look.on-accent;
+                edited => { root.edited(self.text); }
+                key-pressed(event) => {
+                    if event.text == Key.Escape && self.text != "" { self.text = ""; root.edited(""); return accept; }
+                    reject
+                }
+            }
+        }
+    }
+}
+
+/// How far a search is. Without a number a piece moves back and forth.
+export component Bar inherits Rectangle {
+    in property <float> part;
+    height: 4px;
+    accessible-role: progress-indicator;
+    accessible-value: root.part < 0 ? "" : round(root.part * 100) + "%";
+    clip: true;
+    Rectangle { background: Look.line; border-radius: 2px; }
+    Rectangle {
+        property <float> swing: (1 + sin(animation-tick() / 6s * 360deg)) / 2;
+        x: root.part < 0 ? (parent.width - self.width) * self.swing : 0px;
+        width: root.part < 0 ? parent.width * 0.2 : parent.width * clamp(root.part, 0, 1);
+        background: Look.accent;
+        border-radius: 2px;
+    }
+}

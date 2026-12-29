@@ -1,0 +1,342 @@
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Bar, Card, Field, Look, Pick, Push, Quiet, Tick, Weight, Words } from "look.slint";
+import { Copies, CopyLine, Sets, SetLine, Skipped, SkippedLine } from "list.slint";
+export { CopyLine, SetLine, SkippedLine }
+
+export enum Phase { ready, working, stopping, done, stopped, failed }
+
+export component MainWindow inherits Window {
+    title: "copyof";
+    icon: @image-url("../assets/icon.png");
+    preferred-width: 1080px;
+    preferred-height: 700px;
+    min-width: 820px;
+    min-height: 600px;
+    background: Look.ground;
+
+    in-out property <bool> entire-system: true;
+    in property <string> entire-note;
+    in property <[string]> places;
+    in-out property <int> smallest: 0;
+    in-out property <bool> with-system;
+    in-out property <bool> with-build;
+
+    in property <Phase> phase: Phase.ready;
+    in property <string> stage;
+    in property <string> numbers;
+    // Below 0: not known yet.
+    in property <float> progress: -1;
+    in property <string> trouble;
+
+    in property <string> total;
+    in property <string> summary;
+    in property <string> notice;
+    in property <int> set-count;
+    in property <[SetLine]> sets;
+    in-out property <int> current-set: -1;
+    in-out property <string> filter;
+
+    in property <string> set-name;
+    in property <string> set-note;
+    in property <[CopyLine]> copies;
+    in-out property <int> current-copy: -1;
+
+    in-out property <bool> show-skipped;
+    in property <int> skipped-count;
+    in property <string> skipped-title;
+    in property <[SkippedLine]> skipped;
+    in-out property <int> current-skipped: -1;
+    // The chosen one, empty when a reason is chosen.
+    in property <string> skipped-path;
+    in property <string> skipped-note;
+
+    callback add-place;
+    callback remove-place(int);
+    callback begin;
+    callback stop;
+    callback back;
+    callback filter-changed(string);
+    callback set-moved;
+    callback skipped-moved;
+    callback skipped-fold(int, bool);
+    callback skipped-toggle(int);
+    // A row of the copies, or below 0 for the chosen one of what was not compared.
+    callback show-in-folder(int);
+    callback copy-path(int);
+    callback export;
+
+    // Only for screenshots. Without this the window follows the system.
+    public function use-colors(scheme: ColorScheme) { Palette.color-scheme = scheme; }
+    public function to-clipboard(text: string) {
+        clip.text = text;
+        clip.select-all();
+        clip.copy();
+    }
+    // Only here to be copied from.
+    clip := TextInput { read-only: true; visible: false; width: 0; height: 0; }
+
+    property <bool> busy: root.phase == Phase.working || root.phase == Phase.stopping;
+    // Counting up moves the keyboard to the list on that side.
+    property <int> go-left;
+    property <int> go-right;
+
+    // Start, and the same place while a search runs.
+    if root.phase != Phase.done: VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: 640px;
+                spacing: 22px;
+                VerticalLayout {
+                    spacing: 6px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Image { source: @image-url("../assets/icon.png"); width: 72px; height: 72px; accessible-role: none; }
+                    }
+                    Rectangle { height: 6px; }
+                    Text {
+                        text: root.busy ? root.stage : "Find every copy of a file";
+                        color: Look.ink;
+                        font-size: 1.7rem;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if !root.busy: Quiet {
+                        text: "Two files are the same only when every byte is. Nothing is ever deleted or changed.";
+                        horizontal-alignment: center;
+                    }
+                }
+
+                if root.busy: VerticalLayout {
+                    spacing: 16px;
+                    Bar { part: root.progress; }
+                    Quiet { text: root.numbers; horizontal-alignment: center; accessible-role: text; accessible-live-region: polite; }
+                    HorizontalLayout {
+                        alignment: center;
+                        Push {
+                            text: root.phase == Phase.stopping ? "Stopping…" : "Cancel";
+                            enabled: root.phase != Phase.stopping;
+                            clicked => { root.stop(); }
+                        }
+                    }
+                }
+
+                if !root.busy: VerticalLayout {
+                    spacing: 22px;
+                    VerticalLayout {
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 16px;
+                            Card {
+                                width: 312px;
+                                title: "Entire system";
+                                text: root.entire-note;
+                                chosen: root.entire-system;
+                                clicked => { root.entire-system = true; }
+                            }
+                            Card {
+                                width: 312px;
+                                title: "Chosen places";
+                                text: "Only the folders and drives you add.";
+                                chosen: !root.entire-system;
+                                clicked => { root.entire-system = false; }
+                            }
+                        }
+                        if !root.entire-system: Rectangle {
+                            border-radius: Look.round;
+                            border-width: 1px;
+                            border-color: Look.line;
+                            background: Look.sheet;
+                            VerticalLayout {
+                                padding: 6px;
+                                if root.places.length > 0: ScrollView {
+                                    height: min(4, root.places.length) * 34px;
+                                    VerticalLayout {
+                                        alignment: LayoutAlignment.start;
+                                        for place[i] in root.places: HorizontalLayout {
+                                            height: 34px;
+                                            padding-left: 10px;
+                                            // Room for the scroll bar.
+                                            padding-right: root.places.length > 4 ? 14px : 0px;
+                                            Words { text: place; overflow: elide; horizontal-alignment: left; horizontal-stretch: 1; preferred-width: 0px; }
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Push { text: "Remove " + place; icon: @image-url("remove.svg"); weight: Weight.light; clicked => { root.remove-place(i); } }
+                                            }
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    alignment: LayoutAlignment.start;
+                                    padding: 2px;
+                                    Push { text: "Add folder or drive…"; weight: Weight.light; clicked => { root.add-place(); } }
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        Quiet { text: "Smallest file"; vertical-alignment: center; wrap: no-wrap; }
+                        Pick { label: "Smallest file"; choices: ["Any size", "100 KB", "1 MB", "10 MB", "100 MB", "1 GB"]; current <=> root.smallest; }
+                        Rectangle { width: 10px; }
+                        Tick { text: "System, programs and trash"; checked <=> root.with-system; }
+                        Rectangle { width: 10px; }
+                        Tick { text: "Build folders and .git"; checked <=> root.with-build; }
+                    }
+                    if root.with-system || root.with-build: Quiet {
+                        text: "Equal files are normal in those places, and removing one can break things.";
+                        horizontal-alignment: center;
+                    }
+                    if root.phase == Phase.stopped: Quiet {
+                        text: "The search was cancelled. There is no result, because the files were not fully compared.";
+                        horizontal-alignment: center;
+                        accessible-role: text;
+                        accessible-live-region: polite;
+                    }
+                    if root.phase == Phase.failed: Text {
+                        text: "The search could not start: " + root.trouble;
+                        color: Look.trouble;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        accessible-role: text;
+                        accessible-live-region: polite;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        Push {
+                            text: "Find duplicates";
+                            weight: Weight.main;
+                            min-width: 200px;
+                            min-height: 40px;
+                            enabled: root.entire-system || root.places.length > 0;
+                            clicked => { root.begin(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The result
+    if root.phase == Phase.done: VerticalLayout {
+        HorizontalLayout {
+            padding: 12px;
+            padding-left: 16px;
+            padding-right: 20px;
+            spacing: 18px;
+            VerticalLayout { alignment: center; Push { text: "New search"; clicked => { root.back(); } } }
+            Words { text: root.total; font-size: 1.3rem; font-weight: 600; }
+            Quiet { text: root.notice != "" ? root.notice : root.summary; vertical-alignment: center; horizontal-stretch: 1; preferred-width: 0px; }
+        }
+        Rectangle { height: 1px; background: Look.line; }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            VerticalLayout {
+                width: root.width * 0.4;
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-left: 16px;
+                    spacing: 8px;
+                    Field { hint: "Filter by name or path"; text <=> root.filter; edited(t) => { root.filter-changed(t); } }
+                    Push { text: "Export…"; enabled: root.set-count > 0; clicked => { root.export(); } }
+                }
+                if root.sets.length > 0: Sets {
+                    asked: root.go-left;
+                    vertical-stretch: 1;
+                    lines: root.sets;
+                    current <=> root.current-set;
+                    moved => { root.show-skipped = false; root.set-moved(); }
+                    leave => { root.show-skipped = false; root.go-right += 1; }
+                }
+                if root.sets.length == 0: VerticalLayout {
+                    vertical-stretch: 1;
+                    padding: 24px;
+                    alignment: center;
+                    Quiet {
+                        horizontal-alignment: center;
+                        text: root.set-count == 0 ? "No two files that were compared have the same content." : "No name or path contains this text.";
+                    }
+                }
+                Rectangle { height: 1px; background: Look.line; }
+                HorizontalLayout {
+                    padding: 8px;
+                    alignment: LayoutAlignment.start;
+                    Push { text: root.skipped-title; weight: Weight.light; clicked => { root.show-skipped = true; root.skipped-moved(); } }
+                }
+            }
+            Rectangle { width: 1px; background: Look.line; }
+            Rectangle {
+                background: Look.sheet;
+                horizontal-stretch: 1;
+                if !root.show-skipped && root.set-name != "": VerticalLayout {
+                    VerticalLayout {
+                        padding: 20px;
+                        padding-bottom: 14px;
+                        spacing: 4px;
+                        Text { text: root.set-name; color: Look.ink; font-size: 1.5rem; font-weight: 600; wrap: word-wrap; horizontal-alignment: left; }
+                        Quiet { text: root.set-note; }
+                    }
+                    Rectangle { height: 1px; background: Look.line; }
+                    Copies {
+                        asked: root.go-right;
+                        vertical-stretch: 1;
+                        lines: root.copies;
+                        current <=> root.current-copy;
+                        show-in-folder(i) => { root.show-in-folder(i); }
+                        copy-path(i) => { root.copy-path(i); }
+                        leave => { root.go-left += 1; }
+                    }
+                }
+                if !root.show-skipped && root.set-name == "" && root.sets.length > 0: VerticalLayout {
+                    alignment: center;
+                    Quiet { text: "Choose a set on the left to see where its copies are."; horizontal-alignment: center; }
+                }
+                if root.show-skipped: VerticalLayout {
+                    VerticalLayout {
+                        padding: 20px;
+                        padding-bottom: 14px;
+                        spacing: 4px;
+                        Text { text: "Not compared"; color: Look.ink; font-size: 1.5rem; font-weight: 600; }
+                        Quiet { text: root.skipped-count == 0 ? "Everything was compared and could be read." : "What is listed here may have copies that this search does not know about."; }
+                    }
+                    Rectangle { height: 1px; background: Look.line; }
+                    if root.skipped-count > 0: Skipped {
+                        vertical-stretch: 1;
+                        lines: root.skipped;
+                        current <=> root.current-skipped;
+                        moved => { root.skipped-moved(); }
+                        fold(i, open) => { root.skipped-fold(i, open); }
+                        toggle(i) => { root.skipped-toggle(i); }
+                    }
+                    if root.skipped-count == 0: Rectangle { vertical-stretch: 1; }
+                    if root.skipped-path != "": VerticalLayout {
+                        vertical-stretch: 0;
+                        max-height: self.preferred-height;
+                        Rectangle { height: 1px; background: Look.line; }
+                        HorizontalLayout {
+                            padding: 12px;
+                            padding-left: 20px;
+                            spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text { text: root.skipped-path; color: Look.ink; wrap: char-wrap; horizontal-alignment: left; }
+                                Quiet { text: root.skipped-note; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    Push { text: "Copy path"; weight: Weight.light; clicked => { root.copy-path(-1); } }
+                                    Push { text: "Show in folder"; weight: Weight.light; clicked => { root.show-in-folder(-1); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

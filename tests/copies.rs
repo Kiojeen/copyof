@@ -2,10 +2,12 @@
 use copyof::compare::{Report, Verdict, find};
 use copyof::tree::Tree;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
+
+mod common;
+use common::{copy_all, link_all, link_dir, locked};
 
 struct Place(tempfile::TempDir);
 impl Place {
@@ -27,7 +29,7 @@ impl Place {
         }
     }
     fn copy(&self, a: &str, b: &str) {
-        assert!(Command::new("cp").arg("-a").arg(self.at(a)).arg(self.at(b)).status().unwrap().success());
+        copy_all(&self.at(a), &self.at(b));
     }
     fn age(&self, p: &str, days: u64) {
         fs::File::options().write(true).open(self.at(p)).unwrap().set_modified(SystemTime::now() - Duration::from_secs(days * 86400)).unwrap();
@@ -58,7 +60,7 @@ impl Place {
         all.remove(0)
     }
     fn name(&self, p: &Path) -> String {
-        p.strip_prefix(fs::canonicalize(self.0.path()).unwrap()).unwrap().to_str().unwrap().into()
+        p.strip_prefix(fs::canonicalize(self.0.path()).unwrap()).unwrap().to_str().unwrap().replace(std::path::MAIN_SEPARATOR, "/")
     }
     fn can_go(&self) -> Vec<String> {
         self.find().iter().filter(|r| r.verdict == Verdict::Safe).map(|r| self.name(&r.folder)).collect()
@@ -164,24 +166,17 @@ fn unreadable_files_and_folders_never_count_as_copied() {
     let p = Place::new();
     p.project("a");
     p.copy("a", "b");
-    let set = |f: &str, m| fs::set_permissions(p.at(f), fs::Permissions::from_mode(m)).unwrap();
     for name in ["a/src/3.txt", "b/src/3.txt"] {
-        set(name, 0o000);
-        if fs::read(p.at(name)).is_ok() {
-            return; // running as root
-        }
+        let Some(_lock) = locked(&p.at(name)) else { return };
         assert_eq!(p.one().verdict, Verdict::Unique, "{name}");
-        set(name, 0o644);
     }
+    let mut locks = Vec::new();
     for side in ["a", "b"] {
         fs::create_dir(p.at(&format!("{side}/closed"))).unwrap();
-        set(&format!("{side}/closed"), 0o000);
+        locks.push(locked(&p.at(&format!("{side}/closed"))).unwrap());
     }
     let r = p.one();
     assert!(r.verdict == Verdict::Look && says(&r, "could not be read"), "{r:#?}");
-    for side in ["a", "b"] {
-        set(&format!("{side}/closed"), 0o755);
-    }
 }
 #[test]
 fn two_halves_in_different_places() {
@@ -206,7 +201,8 @@ fn skipped_things_stop_a_plain_yes() {
     for side in ["a", "b"] {
         p.put(&format!("{side}/node_modules/x/i.js"), "x");
         p.put(&format!("{side}/empty-both"), "");
-        symlink("src/0.txt", p.at(&format!("{side}/link-both"))).unwrap();
+        // A junction always holds a full path, so there both lead to one place outside.
+        link_dir(Path::new(if cfg!(windows) { "C:\\shared" } else { "src/0.txt" }), &p.at(&format!("{side}/link-both")));
     }
     let r = p.one();
     assert_eq!(r.verdict, Verdict::Look);
@@ -214,7 +210,7 @@ fn skipped_things_stop_a_plain_yes() {
     for side in ["a", "b"] {
         fs::remove_dir_all(p.at(side).join("node_modules")).unwrap();
         p.put(&format!("{side}/empty-{side}"), "");
-        symlink("/nowhere", p.at(&format!("{side}/link-{side}"))).unwrap();
+        link_dir(&p.at("nowhere"), &p.at(&format!("{side}/link-{side}")));
     }
     let r = p.one();
     assert!(r.verdict == Verdict::Look && says(&r, "empty files") && says(&r, "links that"), "{r:#?}");
@@ -234,7 +230,7 @@ fn links_from_outside_would_break() {
     p.project("a");
     p.copy("a", "b");
     for side in ["a", "b"] {
-        symlink(p.at(&format!("{side}/src")), p.at(&format!("to-{side}"))).unwrap();
+        link_dir(&p.at(&format!("{side}/src")), &p.at(&format!("to-{side}")));
     }
     assert!(says(&p.one(), "would break"));
 }
@@ -242,8 +238,10 @@ fn links_from_outside_would_break() {
 fn hard_links_are_copies_that_free_nothing() {
     let p = Place::new();
     p.project("a");
-    assert!(Command::new("cp").arg("-al").arg(p.at("a")).arg(p.at("b")).status().unwrap().success());
-    assert_eq!(fs::metadata(p.at("a/src/0.txt")).unwrap().ino(), fs::metadata(p.at("b/src/0.txt")).unwrap().ino());
+    link_all(&p.at("a"), &p.at("b"));
+    // Written through one name, seen through the other.
+    fs::write(p.at("a/src/0.txt"), "still one file").unwrap();
+    assert_eq!(fs::read(p.at("b/src/0.txt")).unwrap(), b"still one file");
     let r = p.one();
     assert_eq!((r.verdict, r.linked_bytes), (Verdict::Safe, r.bytes));
     assert!(r.notes.iter().any(|n| n.contains("hard links")));
@@ -364,17 +362,15 @@ fn nothing_from_the_repository_runs_and_nothing_is_written() {
     p.git("a", &["stash", "-q"]);
     let bad = p.at("bad.sh");
     fs::write(&bad, format!("#!/bin/sh\ntouch {}\ncat\n", p.at("ran").display())).unwrap();
-    fs::set_permissions(&bad, fs::Permissions::from_mode(0o755)).unwrap();
-    let bad = bad.to_str().unwrap();
+    common::executable(&bad);
+    let bad = bad.to_str().unwrap().replace('\\', "/");
+    let bad = bad.as_str();
     for (key, value) in [("core.fsmonitor", bad), ("core.pager", bad), ("gpg.program", bad), ("log.showSignature", "true"), ("diff.external", bad), ("filter.x.clean", bad), ("core.sshCommand", bad)] {
         p.git("a", &["config", key, value]);
     }
     fs::write(p.at("a/.git/info/attributes"), "* filter=x\n").unwrap();
     p.copy("a", "b");
-    let state = || {
-        let out = Command::new("find").arg(p.0.path()).args(["-printf", "%p %s %T@ %C@ %i\n"]).output().unwrap();
-        String::from_utf8(out.stdout).unwrap()
-    };
+    let state = || common::state(p.0.path());
     let before = state();
     let out = Command::new(env!("CARGO_BIN_EXE_copyof")).arg(p.0.path()).args(["--json", "--min", "0"]).output().unwrap();
     assert!(out.status.success());
@@ -386,7 +382,7 @@ fn nothing_from_the_repository_runs_and_nothing_is_written() {
 fn the_same_root_twice_is_not_a_copy_of_itself() {
     let p = Place::new();
     p.project("a");
-    symlink(p.at("a"), p.at("again")).unwrap();
+    link_dir(&p.at("a"), &p.at("again"));
     let t = Tree::read(&[p.at("a"), p.at("a/src"), p.at("again")]).unwrap();
     assert!(find(&t, 0).is_empty());
 }

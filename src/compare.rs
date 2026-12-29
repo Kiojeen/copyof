@@ -1,5 +1,7 @@
 //! Decides which folder is a copy of which, and what would be lost without it.
+use crate::disk::{self, Id};
 use crate::history;
+pub use crate::text::show;
 use crate::tree::{Odd, Tree};
 use rayon::prelude::*;
 use serde::Serialize;
@@ -21,7 +23,9 @@ pub enum Verdict {
 }
 #[derive(Serialize, Debug)]
 pub struct Report {
+    #[serde(serialize_with = "crate::text::path")]
     pub folder: PathBuf,
+    #[serde(serialize_with = "crate::text::path")]
     pub copy_of: PathBuf,
     pub verdict: Verdict,
     pub identical: bool,
@@ -31,11 +35,16 @@ pub struct Report {
     pub linked_bytes: u64,
     pub in_copy: usize,
     /// Not in `copy_of`, but in this other place.
+    #[serde(serialize_with = "crate::text::pairs")]
     pub elsewhere: Vec<(PathBuf, PathBuf)>,
+    #[serde(serialize_with = "crate::text::paths")]
     pub other_is_newer: Vec<PathBuf>,
+    #[serde(serialize_with = "crate::text::paths")]
     pub this_is_newer: Vec<PathBuf>,
     /// Different content with the same time.
+    #[serde(serialize_with = "crate::text::paths")]
     pub differs: Vec<PathBuf>,
+    #[serde(serialize_with = "crate::text::paths")]
     pub missing: Vec<PathBuf>,
     pub only_here_bytes: u64,
     /// Not looked into, or lost with the folder.
@@ -237,11 +246,11 @@ impl Finder<'_> {
             look: vec![],
             notes: vec![],
         };
-        let outside: HashSet<(u64, u64)> = t.files.iter().enumerate().filter(|(i, _)| !files.contains(i)).map(|(_, f)| f.inode).collect();
+        let outside: HashSet<Id> = t.files.iter().enumerate().filter(|(i, _)| !files.contains(i)).filter_map(|(_, f)| f.stat.id).collect();
         for i in files.clone() {
             let file = &t.files[i];
-            if outside.contains(&file.inode) {
-                r.linked_bytes += file.size;
+            if file.stat.id.is_some_and(|id| outside.contains(&id)) {
+                r.linked_bytes += file.stat.size;
             }
             if self.has(i, e) {
                 r.in_copy += 1;
@@ -251,8 +260,8 @@ impl Finder<'_> {
                 r.elsewhere.push((inner(&file.path), t.files[j].path.clone()));
                 continue;
             }
-            r.only_here_bytes += file.size;
-            match self.paths.get(self.beside(&file.path, d, e).as_path()).map(|&j| t.files[j].mtime.cmp(&file.mtime)) {
+            r.only_here_bytes += file.stat.size;
+            match self.paths.get(self.beside(&file.path, d, e).as_path()).map(|&j| t.files[j].stat.time.cmp(&file.stat.time)) {
                 None => &mut r.missing,
                 Some(std::cmp::Ordering::Greater) => &mut r.other_is_newer,
                 Some(std::cmp::Ordering::Less) => &mut r.this_is_newer,
@@ -266,7 +275,8 @@ impl Finder<'_> {
         if let Some(owner) = project(&r.folder) {
             r.look.push(format!("it is part of the project {}, which may need it where it is", show(&owner)));
         }
-        let fleeting = |p: &Path| p.components().any(|c| [".cache", "Trash", "tmp"].iter().any(|n| c.as_os_str() == *n));
+        let short_lived: &[&str] = if cfg!(windows) { &["$Recycle.Bin", "$RECYCLE.BIN", "Temp", ".cache", "tmp"] } else { &[".cache", "Trash", "tmp"] };
+        let fleeting = |p: &Path| p.components().any(|c| short_lived.iter().any(|n| c.as_os_str() == *n));
         if fleeting(&r.copy_of) && !fleeting(&r.folder) {
             r.look.push("the other copy is in a cache, trash or temporary folder and may disappear".into());
         }
@@ -306,6 +316,7 @@ impl Finder<'_> {
                 Odd::Link if fs::read_link(&s.path).is_ok_and(|a| fs::read_link(&twin).is_ok_and(|b| a == b)) => continue,
                 Odd::Link => "links that the other folder does not have",
                 Odd::Unreadable => "could not be read",
+                Odd::Cloud => "only in the cloud, not compared",
                 Odd::Empty if fs::symlink_metadata(&twin).is_ok_and(|m| m.is_file()) => continue,
                 Odd::Empty => "empty files whose names are not in the other folder",
                 Odd::Special => "not ordinary files",
@@ -384,16 +395,11 @@ fn project(d: &Path) -> Option<PathBuf> {
         ".git", "Cargo.toml", "package.json", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "pubspec.yaml", "pyproject.toml",
         "setup.py", "go.mod", "pom.xml", "CMakeLists.txt", "Makefile",
     ];
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = disk::home();
     d.ancestors()
         .skip(1)
         .filter(|p| Some(*p) != home.as_deref())
         .filter(|p| SIGNS.iter().any(|s| p.join(s).exists()))
         .last()
         .map(Path::to_path_buf)
-}
-
-/// A path safe to print: a file name may hold line breaks or terminal codes.
-pub fn show(p: &Path) -> String {
-    p.to_string_lossy().chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect()
 }

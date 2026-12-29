@@ -1,4 +1,5 @@
 //! Compares git histories without running anything a repository brings with it.
+use crate::disk;
 use anyhow::{Result, bail};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -10,11 +11,19 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
     for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_TRACE"] {
         c.env_remove(name);
     }
+    #[cfg(windows)]
+    {
+        // Without a console of its own, or the window version would flash one for every call.
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000 /* CREATE_NO_WINDOW */);
+        c.args(["-c", "core.longPaths=true"]);
+    }
     let out = c
         .envs([("GIT_OPTIONAL_LOCKS", "0"), ("GIT_NO_LAZY_FETCH", "1"), ("GIT_NO_REPLACE_OBJECTS", "1"), ("GIT_TERMINAL_PROMPT", "0"), ("LC_ALL", "C")])
         .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.commitGraph=false"])
         .arg("--git-dir")
-        .arg(dir.join(".git"))
+        // Git does not know paths that start with `\\?\`.
+        .arg(disk::plain(&dir.join(".git")))
         .args(args)
         .stdin(Stdio::null())
         .output()?;

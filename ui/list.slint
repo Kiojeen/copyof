@@ -1,0 +1,261 @@
+// The three lists of the result screen. They move in the same way, only their rows differ.
+import { ListView } from "std-widgets.slint";
+import { Look, Push, Quiet, Weight, Words } from "look.slint";
+
+export struct SetLine {
+    name: string,
+    copies: string,
+    wasted: string,
+    // Next to the set that wastes the most, 0 to 1.
+    share: float,
+}
+export struct CopyLine {
+    // The folder in three pieces. The middle one is where this copy differs from the others.
+    before: string,
+    differs: string,
+    after: string,
+    // Empty when all copies have the same name.
+    name: string,
+    date: string,
+    link: bool,
+}
+/// What was not compared: a reason, and below it the files and folders when it is open.
+export struct SkippedLine {
+    heading: bool,
+    open: bool,
+    name: string,
+    place: string,
+    note: string,
+    count: string,
+}
+
+/// Keys that go through a list.
+component Keys inherits FocusScope {
+    in property <int> length;
+    in property <length> row-height;
+    in property <length> visible-height;
+    in property <int> current: -1;
+    callback go(int);
+    callback open;
+    callback other(string, bool) -> bool;
+    property <int> page: max(1, floor(root.visible-height / root.row-height) - 1);
+    function to(row: int) {
+        if root.length > 0 { root.go(clamp(row, 0, root.length - 1)); }
+    }
+    focus-gained => { if root.current < 0 { root.to(0); } }
+    key-pressed(event) => {
+        if event.text == Key.DownArrow { root.to(root.current + 1); return accept; }
+        if event.text == Key.UpArrow { root.to(root.current - 1); return accept; }
+        if event.text == Key.PageDown { root.to(root.current + root.page); return accept; }
+        if event.text == Key.PageUp { root.to(root.current - root.page); return accept; }
+        if event.text == Key.Home { root.to(0); return accept; }
+        if event.text == Key.End { root.to(root.length - 1); return accept; }
+        if event.text == Key.Return || event.text == Key.Space { root.open(); return accept; }
+        if root.other(event.text, event.modifiers.control) { return accept; }
+        reject
+    }
+}
+
+component Ground {
+    in property <bool> current;
+    in property <bool> focused;
+    in property <bool> hovered;
+    Rectangle {
+        x: 4px;
+        width: root.width - 8px;
+        border-radius: Look.round;
+        background: root.current ? Look.soft : root.hovered ? Look.hover : transparent;
+        border-width: root.current && root.focused ? 2px : 0px;
+        border-color: Look.accent;
+    }
+}
+
+export component Sets {
+    in property <[SetLine]> lines;
+    in-out property <int> current: -1;
+    callback moved;
+    // To the copies on the right.
+    callback leave;
+    // Every change brings the keyboard here.
+    in property <int> asked;
+    changed asked => { keys.focus(); }
+    forward-focus: keys;
+    accessible-role: AccessibleRole.list;
+    init => { keys.focus(); }
+    keys := Keys {
+        length: root.lines.length;
+        row-height: 62px;
+        visible-height: list.visible-height;
+        current: root.current;
+        go(i) => { root.current = i; list.ensure-row-visible(i, ScrollBehavior.instant); root.moved(); }
+        open => { root.leave(); }
+        other(key, control) => { if key == Key.RightArrow { root.leave(); return true; } false }
+        list := ListView {
+            for line[i] in root.lines: Rectangle {
+                height: 62px;
+                width: list.visible-width;
+                accessible-role: list-item;
+                accessible-label: line.name + ", " + line.copies + ", " + line.wasted + " wasted";
+                accessible-item-selected: i == root.current;
+                accessible-action-default => { touch.clicked(); }
+                Ground { width: parent.width; height: parent.height; current: i == root.current; focused: keys.has-focus; hovered: touch.has-hover; }
+                touch := TouchArea { clicked => { root.current = i; keys.focus(); root.moved(); } }
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 18px;
+                    padding-top: 9px;
+                    padding-bottom: 9px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            Words { text: line.name; font-weight: 600; overflow: elide; horizontal-alignment: left; min-width: 0px; preferred-width: 0px; }
+                            Quiet { text: line.copies; font-size: 0.9rem; }
+                        }
+                        Words { text: line.wasted; color: i == root.current ? Look.accent : Look.ink; font-weight: 600; }
+                    }
+                    Rectangle {
+                        height: 3px;
+                        Rectangle { background: Look.line; border-radius: 1.5px; }
+                        Rectangle { x: 0; width: max(3px, parent.width * line.share); background: Look.accent; border-radius: 1.5px; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Copies {
+    in property <[CopyLine]> lines;
+    in-out property <int> current: -1;
+    callback show-in-folder(int);
+    callback copy-path(int);
+    callback leave;
+    in property <int> asked;
+    changed asked => { keys.focus(); }
+    forward-focus: keys;
+    accessible-role: AccessibleRole.list;
+    keys := Keys {
+        length: root.lines.length;
+        row-height: 74px;
+        visible-height: list.visible-height;
+        current: root.current;
+        go(i) => { root.current = i; list.ensure-row-visible(i, ScrollBehavior.instant); }
+        open => { root.show-in-folder(root.current); }
+        other(key, control) => {
+            if key == Key.LeftArrow { root.leave(); return true; }
+            if key == "c" && control { root.copy-path(root.current); return true; }
+            false
+        }
+        list := ListView {
+            for line[i] in root.lines: Rectangle {
+                height: 74px;
+                width: list.visible-width;
+                accessible-role: list-item;
+                accessible-label: line.before + line.differs + line.after + ", " + line.name + ", " + line.date;
+                accessible-item-selected: i == root.current;
+                accessible-action-default => { root.show-in-folder(i); }
+                Rectangle { y: parent.height - 1px; x: 20px; width: parent.width - 40px; height: 1px; background: Look.line; }
+                Ground { y: 1px; width: parent.width; height: parent.height - 3px; current: i == root.current && keys.has-focus; focused: keys.has-focus; hovered: touch.has-hover; }
+                touch := TouchArea {
+                    clicked => { root.current = i; keys.focus(); }
+                    double-clicked => { root.show-in-folder(i); }
+                }
+                VerticalLayout {
+                    padding-left: line.link ? 40px : 20px;
+                    padding-right: 14px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    HorizontalLayout {
+                        alignment: LayoutAlignment.start;
+                        vertical-stretch: 1;
+                        Words { text: line.before; color: Look.quiet; overflow: elide; min-width: 0px; }
+                        Words { text: line.differs; font-weight: 600; overflow: elide; min-width: 0px; }
+                        Words { text: line.after; color: Look.quiet; overflow: elide; min-width: 0px; }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        if line.name != "": Words { text: line.name; overflow: elide; min-width: 0px; font-weight: line.differs == "" ? 600 : 400; }
+                        if line.date != "": Quiet { text: line.date; vertical-alignment: center; wrap: no-wrap; overflow: elide; min-width: 0px; }
+                        if line.link: Quiet { text: "Hard link, takes no extra space"; vertical-alignment: center; wrap: no-wrap; overflow: elide; min-width: 0px; }
+                        Rectangle { horizontal-stretch: 1; min-width: 0px; }
+                        Push { text: "Copy path"; weight: Weight.light; with-tab: false; clicked => { root.copy-path(i); } }
+                        Push { text: "Show in folder"; weight: Weight.light; with-tab: false; clicked => { root.show-in-folder(i); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component Skipped {
+    in property <[SkippedLine]> lines;
+    in-out property <int> current: -1;
+    callback moved;
+    /// Opens or closes a reason. On a file closing means the reason above it.
+    callback fold(int, bool);
+    callback toggle(int);
+    forward-focus: keys;
+    accessible-role: AccessibleRole.list;
+    init => { keys.focus(); }
+    keys := Keys {
+        length: root.lines.length;
+        row-height: 34px;
+        visible-height: list.visible-height;
+        current: root.current;
+        go(i) => { root.current = i; list.ensure-row-visible(i, ScrollBehavior.instant); root.moved(); }
+        open => { root.toggle(root.current); }
+        other(key, control) => {
+            if key == Key.RightArrow { root.fold(root.current, true); return true; }
+            if key == Key.LeftArrow { root.fold(root.current, false); return true; }
+            false
+        }
+        list := ListView {
+            for line[i] in root.lines: Rectangle {
+                height: 34px;
+                width: list.visible-width;
+                accessible-role: list-item;
+                accessible-label: line.name + ", " + line.place + line.note + line.count;
+                accessible-item-selected: i == root.current;
+                accessible-expandable: line.heading;
+                accessible-expanded: line.open;
+                accessible-action-default => { touch.clicked(); }
+                Ground { width: parent.width; height: parent.height; current: i == root.current; focused: keys.has-focus; hovered: touch.has-hover; }
+                touch := TouchArea {
+                    clicked => {
+                        root.current = i;
+                        keys.focus();
+                        root.moved();
+                        if line.heading { root.toggle(i); }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: line.heading ? 14px : 40px;
+                    padding-right: 20px;
+                    spacing: 10px;
+                    if line.heading: Image { width: 16px; source: line.open ? @image-url("open.svg") : @image-url("closed.svg"); colorize: Look.quiet; }
+                    if line.heading: Words { text: line.name; font-weight: 600; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+                    if line.heading: Quiet { text: line.note; vertical-alignment: center; wrap: no-wrap; overflow: elide; min-width: 0px; }
+                    if line.heading: Words { text: line.count; }
+                    if !line.heading: Words {
+                        text: line.name;
+                        overflow: elide;
+                        horizontal-alignment: left;
+                        preferred-width: 0px;
+                        horizontal-stretch: 2;
+                    }
+                    if !line.heading: Quiet {
+                        text: line.place;
+                        overflow: elide;
+                        wrap: no-wrap;
+                        vertical-alignment: center;
+                        horizontal-alignment: left;
+                        preferred-width: 0px;
+                        horizontal-stretch: 3;
+                    }
+                }
+            }
+        }
+    }
+}
