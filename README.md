@@ -123,7 +123,7 @@ These are always mentioned and never count as safe: build folders (`target`, `no
 
 ## Limits
 
-- This version was tested on Windows. It compiles for Linux and macOS but has not been run there yet.
+- The automatic tests pass on Windows, Linux and macOS. The window was only tried on Windows so far.
 - It knows only the places you name. "Only here" means nowhere else in them.
 - A partial copy is found when at least half of its files are in one other folder.
 - Permissions, extra attributes, alternate data streams and empty folders are not compared.
