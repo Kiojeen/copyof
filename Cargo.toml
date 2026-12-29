@@ -3,6 +3,7 @@ name = "copyof"
 version = "0.2.0"
 edition = "2024"
 description = "Find duplicate files, and folders that are old or partial copies of another folder. It only reads"
+license = "MIT"
 default-run = "copyof"
 
 [[bin]]

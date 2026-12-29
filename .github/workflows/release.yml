@@ -42,7 +42,7 @@ jobs:
         run: |
           cargo build --release --locked
           mkdir -p dist/copyof
-          cp target/release/copyof.exe target/release/copyof-ui.exe README.md dist/copyof/
+          cp target/release/copyof.exe target/release/copyof-ui.exe README.md LICENSE dist/copyof/
           cd dist && 7z a ../copyof-windows-x86_64.zip copyof
       - name: Build for macOS, Apple and Intel in one file
         if: runner.os == 'macOS'
@@ -53,14 +53,14 @@ jobs:
           for p in copyof copyof-ui; do
             lipo -create -output dist/copyof/$p target/aarch64-apple-darwin/release/$p target/x86_64-apple-darwin/release/$p
           done
-          cp README.md dist/copyof/
+          cp README.md LICENSE dist/copyof/
           tar -C dist -czf copyof-macos.tar.gz copyof
       - name: Build for Linux
         if: runner.os == 'Linux'
         run: |
           cargo build --release --locked
           mkdir -p dist/copyof
-          cp target/release/copyof target/release/copyof-ui README.md dist/copyof/
+          cp target/release/copyof target/release/copyof-ui README.md LICENSE dist/copyof/
           tar -C dist -czf copyof-linux-x86_64.tar.gz copyof
       - uses: actions/upload-artifact@v7
         with:

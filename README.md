@@ -133,4 +133,8 @@ These are always mentioned and never count as safe: build folders (`target`, `no
 - At most four files are read in full at once, to be fair to hard disks. A whole system can still take a while.
 - On Windows, a drive without a letter that is mounted in a folder is treated as a link. Name that folder to search it.
 
+## Licence
+
+[MIT](LICENSE). The window uses [Slint](https://slint.dev), which has its own licence.
+
 [![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
